@@ -1356,8 +1356,8 @@ function setup(){
   }
 
   buildAll();
-  fontsPromise = loadFonts().then(()=>{ fontsReady = true; cardTexCache.clear(); backTex = null; });
-  loadArt().then(()=>{ cardTexCache.clear(); backTex = null; buildAll(); buildBinder(); });
+  fontsPromise = loadFonts().then(()=>{ fontsReady = true; clearTextures(); });
+  loadArt().then(()=>{ buildAll(); buildBinder(); });
   loadCollection();
   const sealed = document.getElementById('pack-sealed');
   if (sealed) sealed.addEventListener('click', () => { if (!document.getElementById('pack').classList.contains('on')) return; });
@@ -1371,9 +1371,33 @@ function setup(){
   window._p5Ready = true;
 }
 
+function disposeTexture(g){
+  if (!g) return;
+  // p5 1.11.3 keeps a separate source -> texture map. Graphics.remove()
+  // detaches the canvas but leaves that map and its WebGL allocation live.
+  const renderer = g._pInst?._renderer;
+  const texture = renderer?.textures?.get?.(g);
+  if (texture){
+    const handle = texture.getTexture?.();
+    if (handle) renderer.GL.deleteTexture(handle);
+    renderer.textures.delete(g);
+  }
+  g.remove();
+}
+
+function clearFronts(){
+  for (const g of cardTexCache.values()) disposeTexture(g);
+  cardTexCache.clear();
+}
+
+function clearTextures(){
+  clearFronts();
+  disposeTexture(backTex);
+  backTex = null;
+}
+
 function buildAll(){
-  for (const g of cardTexCache.values()) { if (g && g.remove) g.remove(); }
-  cardTexCache.clear(); backTex = null;
+  clearTextures();
   currentTex();
 }
 
@@ -1405,7 +1429,7 @@ function cacheTex(i){
     const oldest = cardTexCache.keys().next().value;
     const old = cardTexCache.get(oldest);
     cardTexCache.delete(oldest);
-    if (old && old.remove) old.remove();
+    disposeTexture(old);
   }
   return g;
 }
@@ -1616,7 +1640,7 @@ function revealPack(){
 }
 function closePack(){
   document.getElementById('pack').classList.remove('on','revealed');
-  cardTexCache.clear();
+  clearFronts();
 }
 function resetCollection(){
   if (!confirm('Reset your collection?')) return;
@@ -1684,7 +1708,7 @@ function keyPressed(){
   if (keyCode === RIGHT_ARROW) navigate(1);
   if (key === 'r' || key === 'R'){
     CONFIG.seed = Math.floor(Math.random()*999999);
-    cardTexCache.clear(); backTex = null; foilRng = mulberry32(hashStr('foil'+CONFIG.seed));
+    clearTextures(); foilRng = mulberry32(hashStr('foil'+CONFIG.seed));
     lastFoilState.tx = 99;
   }
   if (key === 'f' || key === 'F') flipTarget = flipTarget > 0 ? 0 : Math.PI;
@@ -1692,7 +1716,7 @@ function keyPressed(){
   if (key === 'g' || key === 'G') toggleBinder();
   if (key === 'p' || key === 'P') openPack();
   if (key === 'Escape') closePack();
-  if (key === 'a' || key === 'A'){ altMode = !altMode; cardTexCache.clear(); lastFoilState.tx = 99; updateHUD(); }
+  if (key === 'a' || key === 'A'){ altMode = !altMode; clearFronts(); lastFoilState.tx = 99; updateHUD(); }
   if (key === 'Escape') toggleBinder(false);
 }
 function windowResized(){ resizeCanvas(windowWidth, windowHeight); lastFoilState.tx = 99; }
@@ -1722,18 +1746,32 @@ function composeExport(){
   txt(g, 'NIKKE // FAN ARCHIVE · 01', X + CARD_W, Y - 24, 14, F_COND, withA('#ffffff', 0.30), 'right', 3);
   return g;
 }
-function exportPNG(){
+function exportCanvas(){
   const g = composeExport();
+  // Keep the finished bitmap for the encoder, outside p5's live graphics.
+  const canvas = g.canvas;
+  g.remove();
+  return canvas;
+}
+function exportPNG(){
+  const canvas = exportCanvas();
   const name = 'nikke-' + DECK[index].id.replace(/[^a-z0-9]+/gi,'-').toLowerCase();
-  g.canvas.toBlob(b => {
+  canvas.toBlob(b => {
+    if (!b) return;
     const a = document.createElement('a');
-    a.href = URL.createObjectURL(b);
+    const url = URL.createObjectURL(b);
+    a.href = url;
     a.download = name + '.png';
-    a.click();
-    window.__lastExport = name + '.png';
+    try {
+      a.click();
+      window.__lastExport = name + '.png';
+    } finally {
+      // Give the browser time to start reading the download.
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
   });
 }
-window.__exportDataURL = () => composeExport().canvas.toDataURL('image/png');
+window.__exportDataURL = () => exportCanvas().toDataURL('image/png');
 window.__exportPNG = () => { exportPNG(); return true; };
 window.__cardPNG = (i) => { if (typeof i === 'number') index = i; return currentTex().canvas.toDataURL('image/png'); };
 window.__backPNG = () => getBack().canvas.toDataURL('image/png');
