@@ -980,6 +980,10 @@ function setup(){
   rg.addColorStop(0,'rgba(255,255,255,1)'); rg.addColorStop(0.45,'rgba(255,255,255,0.35)');
   rg.addColorStop(1,'rgba(255,255,255,0)');
   gctx.fillStyle = rg; gctx.fillRect(0,0,256,256);
+  // The glow never changes after this point. p5 re-uploads a p5.Graphics texture
+  // on every texture() call, but a p5.Image only when it is modified, so keep a
+  // p5.Image copy (same 256x256 pixels) and drop the hidden Graphics canvas.
+  { const g = glowTex; glowTex = g.get(); g.remove(); }
 
   for (let i=0;i<110;i++){
     dust.push({ x: random(-1,1), y: random(-1,1), z: random(-1,1),
